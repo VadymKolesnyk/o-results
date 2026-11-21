@@ -54,6 +54,7 @@ export type SyncRow = Pick<
   | 'points'
   | 'updated_at'
   | 'extra'
+  | 'score'
 >;
 
 // ord не тягнемо: вкладки груп сортуються за алфавітом (groupNames), не за ord.
@@ -64,7 +65,7 @@ export interface EventRow {
   title: string | null;
   subtitle: string | null;
   standings: boolean | null; // вкладка «Сума» (залік)
-  points: boolean | null; // показувати колонку «Бали»
+  points: boolean | null; // показувати колонку «Очки»
   display_config: DisplayConfig | null; // конфіг колонок (null = типові)
 }
 
@@ -95,7 +96,8 @@ export interface DisplayConfig {
 // OnlineDisplayConfig.Default у .NET. За замовчуванням: розділення
 // «Результат»/«Статус» на великому екрані; gap одразу після result_time;
 // № / старт / клуб / відставання / статус — лише на великому; «Наростаючий»
-// (естафета) — на обох; команда/birth/qual/бали — вимкнені.
+// (естафета) і «Бали» (рогейн, за вибором) — на обох; «Очки» — лише на
+// великому; команда/birth/qual — вимкнені.
 export const DEFAULT_DISPLAY_CONFIG: DisplayConfig = {
   version: 1,
   points: false,
@@ -116,7 +118,8 @@ export const DEFAULT_DISPLAY_CONFIG: DisplayConfig = {
     { key: 'gap', order: 10, lg: true, sm: false },
     { key: 'cumulative', order: 11, lg: true, sm: true },
     { key: 'status', order: 12, lg: true, sm: false },
-    { key: 'points', order: 13, lg: true, sm: false },
+    { key: 'score', order: 13, lg: true, sm: true },
+    { key: 'points', order: 14, lg: true, sm: false },
   ],
 };
 
@@ -145,7 +148,11 @@ export interface ResultRow {
   start_time: string | null;
   result_time: string | null;
   result_seconds: number | null;
-  points: number | null;
+  points: number | null; // очки за правилом очок (OrientPyx); порожньо без правила
+  // Бали формату з балами (рогейн, за вибором за часом): сума вартостей КП зі
+  // штрафом і бонусом. Тягнемо лише коли конфіг показує колонку score (у
+  // проєкті, створеному до неї, колонки може не бути) — інакше undefined.
+  score?: number | null;
   birth: string | null; // рік народження (GR)
   qual: string | null; // розряд (KVAL)
   updated_at: string;

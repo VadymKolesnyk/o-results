@@ -58,7 +58,7 @@ export function SummaryTable({
           }
         : {
             title: 'Залік ще порожній',
-            sub: 'Бали з’являться після перших фінішів у групі',
+            sub: 'Очки з’являться після перших фінішів у групі',
           }
     return (
       <div className="empty">

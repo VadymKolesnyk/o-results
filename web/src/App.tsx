@@ -170,7 +170,7 @@ export function App() {
       : `${sub}День ${day} · учасників: ${state.results.length}`
   }, [state.event, state.results.length, state.teams.length, sumMode, day, favView, relayView])
 
-  // Бали показуємо за прапорцем points; вкладка «Сума» — за standings (нижче).
+  // Очки показуємо за прапорцем points; вкладка «Сума» — за standings (нижче).
   const showPts = !!state.event?.points
   const displayCfg = state.event?.display_config ?? null
 

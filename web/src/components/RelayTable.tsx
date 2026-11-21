@@ -138,7 +138,7 @@ interface Ctx {
 
 // Колонка естафети: заголовок і клітинки рядка команди та рядка етапу. Ключі ті
 // самі, що в особистих результатах (display_config): команда заповнює командні
-// колонки (місце, назва, результат, відставання, бали), етап — бігуна (ПІБ,
+// колонки (місце, назва, результат, відставання, очки), етап — бігуна (ПІБ,
 // розряд, клуб, старт, результат етапу, наростаючий) і додаткові колонки.
 interface RelayColMeta {
   header: { full: string; short?: string }
@@ -231,7 +231,7 @@ const COLS: Record<string, RelayColMeta> = {
     leg: (l) => statusText(l.status, l.reason),
   },
   points: {
-    header: { full: 'Бали' },
+    header: { full: 'Очки' },
     cls: 'pts',
     team: ({ t }) => (t.points != null ? fmtPts(t.points) : ''),
     leg: none,

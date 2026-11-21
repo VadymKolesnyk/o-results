@@ -118,8 +118,15 @@ const COLS: Record<string, ColMeta> = {
   result_time: { header: { full: 'Результат', short: 'Рез.' }, cell: timeCell },
   status: { header: { full: 'Статус' }, cell: statusCell },
   gap: { header: { full: 'Відставання', short: 'Відст.' }, cls: 'time', cell: gapCell },
-  points: {
+  // «Бали» — сума вартостей КП (рогейн, за вибором) зі штрафом і бонусом;
+  // «Очки» — нараховані за результатом правилом очок. Різні речі, різні колонки.
+  score: {
     header: { full: 'Бали' },
+    cls: 'pts',
+    cell: ({ r }) => (r.score != null ? String(r.score) : ''),
+  },
+  points: {
+    header: { full: 'Очки' },
     cls: 'pts',
     cell: ({ r }) => (r.points != null ? fmtPts(r.points) : ''),
   },
@@ -183,10 +190,12 @@ export function ResultsTable({
   // Активні колонки: за порядком, лише відомі (вбудовані з реєстру або
   // додаткові з підписом). У режимі «Всі колонки» малий екран дублює великий
   // (sm := lg). Колонку «Статус/DSQ» показуємо лише де ввімкнено розділення.
-  // points — лише showPts. Додаткову колонку без жодного значення в групі
-  // (інший день / інший вид змагань) не показуємо.
+  // points — лише showPts. «Очки», «Бали» й додаткову колонку без жодного
+  // значення в групі (група без правила очок, не рогейн, інший день / інший вид
+  // змагань) не показуємо.
   const cols = screenColumns(conf, showAll, separateLg, separateSm)
-    .filter((c) => (c.key === 'points' ? showPts : true))
+    .filter((c) => (c.key === 'points' ? showPts && list.some((r) => r.points != null) : true))
+    .filter((c) => (c.key === 'score' ? list.some((r) => r.score != null) : true))
     .filter((c) => !isExtra(c) || list.some((r) => r.extra?.[c.key]))
     .map((c) => ({ ...c, m: COLS[c.key] ?? (isExtra(c) ? extraMeta(c) : undefined) }))
     .filter((c): c is ColumnConfig & { m: ColMeta } => !!c.m)

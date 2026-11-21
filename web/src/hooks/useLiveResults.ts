@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { sb } from '../lib/supabase'
 import { groupNames } from '../lib/results'
-import { wantsExtra } from '../lib/columns'
+import { optionalResultColumns } from '../lib/columns'
 import { FAV_GRP } from '../lib/favorites'
 import { RES_COLS, RES_COLS_FAV, SYNC_COLS, GRP_COLS, RELAY_COLS } from '../types'
 import type {
@@ -21,8 +21,9 @@ const STALE_LIMIT = 4 // скільки опитувань поспіль без
 const STALE_MS = 5 * 60 * 1000 // остання зміна давніша за 5 хв → офлайн одразу
 const POLL_MS = 10000
 
-// Колонки запиту до results: з extra (значення додаткових колонок), коли треба.
-const withExtra = (cols: string, extra: boolean) => (extra ? `${cols},extra` : cols)
+// Колонки запиту до results: з необов'язковими (extra — значення додаткових
+// колонок, score — «Бали»), коли конфіг їх показує.
+const withOpt = (cols: string, opt: string[]) => (opt.length ? `${cols},${opt.join(',')}` : cols)
 
 interface Args {
   eventId: string
@@ -82,17 +83,21 @@ export function useLiveResults(args: Args) {
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const channelRef = useRef<RealtimeChannel | null>(null)
 
-  // results.extra тягнемо лише коли конфіг показує додаткові колонки (вмикає
-  // load() за display_config). Проєкт, створений до цієї колонки, відповідає на
-  // такий запит помилкою — тоді повторюємо без неї й до наступного load() не просимо.
-  const extraRef = useRef(false)
+  // results.extra / results.score тягнемо лише коли конфіг показує додаткові
+  // колонки / «Бали» (вмикає load() за display_config). Проєкт, створений до
+  // такої колонки, відповідає на запит помилкою з її назвою — тоді повторюємо
+  // без неї (без усіх, якщо назви в помилці немає) й до наступного load() не просимо.
+  const optRef = useRef<string[]>([])
   const queryResults = useCallback(
-    async (build: (extra: boolean) => PromiseLike<{ data: unknown; error: unknown }>) => {
-      const extra = extraRef.current
-      let r = await build(extra)
-      if (r.error && extra) {
-        extraRef.current = false
-        r = await build(false)
+    async (build: (opt: string[]) => PromiseLike<{ data: unknown; error: unknown }>) => {
+      let opt = optRef.current
+      let r = await build(opt)
+      while (r.error && opt.length) {
+        const msg = String((r.error as { message?: unknown }).message ?? '')
+        const named = opt.filter((c) => msg.includes(c))
+        opt = named.length ? opt.filter((c) => !named.includes(c)) : []
+        optRef.current = opt
+        r = await build(opt)
       }
       return r
     },
@@ -206,10 +211,10 @@ export function useLiveResults(args: Args) {
     async (sum: boolean): Promise<ResultRow[]> => {
       const { eventId, day, favBibs } = argsRef.current
       if (!favBibs.length) return []
-      const r = await queryResults((extra) => {
+      const r = await queryResults((opt) => {
         let q = sb
           .from('results')
-          .select(withExtra(RES_COLS_FAV, extra))
+          .select(withOpt(RES_COLS_FAV, opt))
           .eq('event', eventId)
           .in('bib', favBibs)
         if (!sum) q = q.eq('day', day)
@@ -228,10 +233,10 @@ export function useLiveResults(args: Args) {
     async (grp: string): Promise<ResultRow[]> => {
       if (grp === FAV_GRP) return fetchFavorites(false)
       const { eventId, day } = argsRef.current
-      const r = await queryResults((extra) =>
+      const r = await queryResults((opt) =>
         sb
           .from('results')
-          .select(withExtra(RES_COLS, extra))
+          .select(withOpt(RES_COLS, opt))
           .eq('event', eventId)
           .eq('day', day)
           .eq('grp', grp),
@@ -286,7 +291,7 @@ export function useLiveResults(args: Args) {
     const groups = (rGrp.data as GroupRow[]) || []
     const event = (rEv.data as EventRow) || null
     const eventDays = (rDays.data as EventDay[]) || []
-    extraRef.current = wantsExtra(event?.display_config)
+    optRef.current = optionalResultColumns(event?.display_config)
 
     // Залік доступний лише коли увімкнено standings — інакше скидаємо режим.
     let effSum = sumMode
@@ -308,8 +313,8 @@ export function useLiveResults(args: Args) {
       results = allResults.filter((r) => r.day === day)
     } else if (effSum) {
       // Режим «Сума»: тягнемо лише активну групу, але за ВСІ дні.
-      const rAll = await queryResults((extra) =>
-        sb.from('results').select(withExtra(RES_COLS, extra)).eq('event', eventId).eq('grp', grp),
+      const rAll = await queryResults((opt) =>
+        sb.from('results').select(withOpt(RES_COLS, opt)).eq('event', eventId).eq('grp', grp),
       )
       allResults = rAll.error ? [] : ((rAll.data as unknown as ResultRow[]) || [])
       results = allResults.filter((r) => r.day === day)
@@ -358,11 +363,11 @@ export function useLiveResults(args: Args) {
     // Колонки повного дозапиту: для «Обраних» тягнемо ще й grp.
     const fullCols = fav ? RES_COLS_FAV : RES_COLS
 
-    // 1) Тягнемо лише змінні поля (з extra, коли конфіг показує додаткові
-    // колонки: їхні значення теж змінюються). У sum-режимі — за всі дні, інакше —
+    // 1) Тягнемо лише змінні поля (з extra / score, коли конфіг показує
+    // додаткові колонки / «Бали»: їхні значення теж змінюються). У sum-режимі — за всі дні, інакше —
     // поточний. Для «Обраних» — без grp-фільтра, за списком bib; решта — за grp.
-    const syncQuery = (extra: boolean) => {
-      let q = sb.from('results').select(withExtra(SYNC_COLS, extra)).eq('event', eventId)
+    const syncQuery = (opt: string[]) => {
+      let q = sb.from('results').select(withOpt(SYNC_COLS, opt)).eq('event', eventId)
       q = fav ? q.in('bib', favBibs) : q.eq('grp', grp)
       if (!effSum) q = q.eq('day', day)
       return q
@@ -394,10 +399,10 @@ export function useLiveResults(args: Args) {
     // 4) Fallback: для нових учасників один повний запит саме по їхніх bib.
     if (missing.length) {
       const bibs = [...new Set(missing.map((m) => m.bib))]
-      const rFull = await queryResults((extra) => {
+      const rFull = await queryResults((opt) => {
         let fq = sb
           .from('results')
-          .select(withExtra(fullCols, extra))
+          .select(withOpt(fullCols, opt))
           .eq('event', eventId)
           .in('bib', bibs)
         if (!fav) fq = fq.eq('grp', grp)
@@ -441,10 +446,10 @@ export function useLiveResults(args: Args) {
           grp === FAV_GRP
             ? await fetchFavorites(true)
             : await (async () => {
-                const r = await queryResults((extra) =>
+                const r = await queryResults((opt) =>
                   sb
                     .from('results')
-                    .select(withExtra(RES_COLS, extra))
+                    .select(withOpt(RES_COLS, opt))
                     .eq('event', eventId)
                     .eq('grp', grp),
                 )

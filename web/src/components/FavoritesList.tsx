@@ -42,7 +42,7 @@ function timeCell(r: ResultRow): React.ReactNode {
 
 // Вид «Обрані»: простий алфавітний список (за ПІБ, українська локаль) усіх
 // позначених зірочкою учасників — незалежно від групи. Для кожного показуємо
-// групу, місце/час за поточний день і (за наявності) бали. Зняття зірочки прибирає
+// групу, місце/час за поточний день і (за наявності) очки. Зняття зірочки прибирає
 // учасника зі списку (через оновлення favs у App → переотримання даних).
 export function FavoritesList({
   results,
@@ -99,7 +99,7 @@ export function FavoritesList({
                 <span className="th-short">М</span>
               </th>
               <th>Час</th>
-              {showPts && <th className="pts">Бали</th>}
+              {showPts && <th className="pts">Очки</th>}
             </tr>
           </thead>
           <tbody>

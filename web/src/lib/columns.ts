@@ -16,6 +16,16 @@ export function wantsExtra(cfg: DisplayConfig | null | undefined): boolean {
   return !!cfg?.columns.some((c) => isExtra(c) && (c.lg || c.sm))
 }
 
+// Необов'язкові колонки results, які треба дотягнути до запиту за конфігом:
+// extra (додаткові колонки) і score («Бали»). Обидві з'явились пізніше за
+// першу схему, тож тягнемо їх лише коли конфіг їх показує.
+export function optionalResultColumns(cfg: DisplayConfig | null | undefined): string[] {
+  const cols: string[] = []
+  if (wantsExtra(cfg)) cols.push('extra')
+  if (cfg?.columns.some((c) => c.key === 'score' && (c.lg || c.sm))) cols.push('score')
+  return cols
+}
+
 // Колонки конфігу за порядком. «Наростаючий» (cumulative), якого немає в конфігу
 // старішого OrientPyx, стає одразу після «Відставання» (або «Результату») —
 // видимим, як раніше в естафеті.

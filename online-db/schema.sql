@@ -23,7 +23,7 @@ create table public.events (
   subtitle    text,                    -- "31.05–01.06.2025"
   days_count  int  not null default 1,
   standings   boolean not null default false, -- вмикає вкладку «Сума» (залік) на сторінці
-  points      boolean not null default false, -- показувати колонку «Бали»
+  points      boolean not null default false, -- показувати колонку «Очки»
   display_config jsonb,                        -- конфіг колонок (які/порядок/великий-малий екран)
   updated_at  timestamptz not null default now()
 );
@@ -72,7 +72,8 @@ create table public.results (
   finish_time    text,                 -- F_1 "14:01:03.3"
   result_time    text,                 -- R_1 "00:18:32"
   result_seconds int,                  -- R_1 у секундах (для сортування)
-  points         numeric,              -- бали: 100*(2 - час/час_переможця); NULL = не фінішував
+  points         numeric,              -- очки за правилом очок (напр. 100*(2 - час/час_переможця)); NULL = немає
+  score          int,                  -- бали формату з балами (рогейн, за вибором): сума вартостей КП зі штрафом і бонусом
 
   -- Обчислений статус (рахується в publisher, спирається на U_DAL, а НЕ на M_1=0):
   --  finished         — фініш + місце (M_1 > 0)
@@ -151,6 +152,7 @@ create policy "read relay_teams" on public.relay_teams for select to anon using 
 --    alter table public.events  add column if not exists points boolean not null default false;
 --    alter table public.events  add column if not exists display_config jsonb;
 --    alter table public.results add column if not exists extra jsonb;
+--    alter table public.results add column if not exists score integer;
 --
 --  Естафети (OrientPyx) на вже наявній БД — виконай окремо блок
 --  «create table public.relay_teams …» + індекс вище, а потім:
