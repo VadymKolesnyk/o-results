@@ -104,22 +104,59 @@ function finishCount(p: SummaryPerson): number {
   return n
 }
 
+// Як рахувати рівну суму (display_config.priorityDay / noPriorityDay від OrientPyx).
+export interface SummaryTieBreak {
+  priorityDay?: number | null
+  noPriorityDay?: boolean
+}
+
+// Пріоритетний день — лише якщо він є серед днів заліку.
+function priorityOf(tb: SummaryTieBreak, days: number[]): number | null {
+  const d = tb.priorityDay
+  return d != null && days.includes(d) ? d : null
+}
+
+// Бали в сотих: суми дробових балів (87.3 + 12.7) порівнюємо без похибки float.
+const cents = (x: number) => Math.round(x * 100)
+
+function dayPoints(p: SummaryPerson, day: number): number {
+  return Number(p.byDay[day]?.points) || 0
+}
+
+const byName = (a: SummaryPerson, b: SummaryPerson) =>
+  (a.name || '').localeCompare(b.name || '', 'uk')
+
 // Сортування заліку «Сума» з тай-брейком за рівної суми балів:
 //   1) більша сума балів;
+//   «Без пріоритету» (noPriorityDay) — далі лише за алфавітом, місце спільне;
 //   2) більше результатів (фінішів, не DSQ);
-//   3) від останнього дня до першого: більше балів того дня, а за рівних —
-//      краще місце того дня;
+//   3) з пріоритетним днем (priorityDay) — як у протоколі по сумі днів OrientPyx:
+//      більше балів того дня, далі за алфавітом (рівні ділять місце);
+//      без нього — від останнього дня до першого: більше балів того дня, а за
+//      рівних — краще місце того дня;
 //   4) у крайньому разі — за алфавітом (ПіБ).
 export function compareSummary(
   a: SummaryPerson,
   b: SummaryPerson,
   days: number[],
+  tb: SummaryTieBreak = {},
 ): number {
-  if (b.total !== a.total) return b.total - a.total // більша сума — вище
+  const ta = cents(a.total)
+  const tbt = cents(b.total)
+  if (tbt !== ta) return tbt - ta // більша сума — вище
+  if (tb.noPriorityDay) return byName(a, b)
 
   const fa = finishCount(a)
   const fb = finishCount(b)
   if (fb !== fa) return fb - fa // більше результатів — вище
+
+  const pd = priorityOf(tb, days)
+  if (pd != null) {
+    const pa = cents(dayPoints(a, pd))
+    const pb = cents(dayPoints(b, pd))
+    if (pb !== pa) return pb - pa // більше балів у пріоритетний день — вище
+    return byName(a, b)
+  }
 
   // Від останнього дня до першого: спершу бали, потім місце того ж дня.
   for (let i = days.length - 1; i >= 0; i--) {
@@ -135,7 +172,31 @@ export function compareSummary(
   }
 
   // Усе однакове — за алфавітом ПІБ (українська локаль).
-  return (a.name || '').localeCompare(b.name || '', 'uk')
+  return byName(a, b)
+}
+
+// Місця заліку «Сума». За правилом протоколу (пріоритетний день або «Без пріоритету»)
+// рівні на всіх його ключах ділять місце; за типовим правилом сайту місця йдуть підряд.
+export function rankSummary(
+  people: SummaryPerson[],
+  days: number[],
+  tb: SummaryTieBreak = {},
+): { p: SummaryPerson; rank: number }[] {
+  const sorted = [...people].sort((a, b) => compareSummary(a, b, days, tb))
+  const pd = priorityOf(tb, days)
+  const shares = !!tb.noPriorityDay || pd != null
+  const same = (a: SummaryPerson, b: SummaryPerson) =>
+    cents(a.total) === cents(b.total) &&
+    (!!tb.noPriorityDay ||
+      (finishCount(a) === finishCount(b) &&
+        cents(dayPoints(a, pd!)) === cents(dayPoints(b, pd!))))
+  const ranked: { p: SummaryPerson; rank: number }[] = []
+  sorted.forEach((p, i) => {
+    const rank =
+      shares && i > 0 && same(sorted[i - 1], p) ? ranked[i - 1].rank : i + 1
+    ranked.push({ p, rank })
+  })
+  return ranked
 }
 
 // allResults уже містить лише активну групу (запит у sum-режимі фіксує grp),

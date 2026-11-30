@@ -1,12 +1,13 @@
 import { Fragment } from 'react'
 import {
   aggregateSummary,
-  compareSummary,
   fmtBib,
   fmtPts,
   matchesPersonQuery,
+  rankSummary,
   summaryDays,
 } from '../lib/results'
+import type { SummaryTieBreak } from '../lib/results'
 import { StarButton } from './StarButton'
 import { FAV_GRP } from '../lib/favorites'
 import type { EventDay, ResultRow } from '../types'
@@ -21,6 +22,10 @@ interface Props {
   query: string
   isFav: (bib: number) => boolean
   onToggleFav: (bib: number) => void
+  // Тай-брейк рівної суми з display_config (пріоритетний день / «Без пріоритету»).
+  tieBreak?: SummaryTieBreak
+  // «Всі колонки» (малий екран): показати й сховані там №, регіон, клуб, місце й час днів.
+  showAll?: boolean
 }
 
 // Режим «Сума»: залік за всі дні для активної групи. Учасник = bib.
@@ -33,6 +38,8 @@ export function SummaryTable({
   query,
   isFav,
   onToggleFav,
+  tieBreak,
+  showAll = false,
 }: Props) {
   const q = query.trim().toLowerCase()
   const fav = activeGrp === FAV_GRP
@@ -40,9 +47,7 @@ export function SummaryTable({
 
   // Місце рахуємо за ПОВНИМ заліком (після сортування), і лише потім фільтруємо
   // за пошуком — інакше місце «з'їжджало» б на 1, 2, … у відфільтрованому списку.
-  const ranked = [...aggregateSummary(allResults)]
-    .sort((a, b) => compareSummary(a, b, days))
-    .map((p, i) => ({ p, rank: i + 1 }))
+  const ranked = rankSummary(aggregateSummary(allResults), days, tieBreak)
   const rows = q ? ranked.filter(({ p }) => matchesPersonQuery(p, q)) : ranked
 
   if (!rows.length) {
@@ -76,7 +81,7 @@ export function SummaryTable({
         </b>{' '}
         <span>залік за {days.length} дн.</span>
       </div>
-      <div className="tbl-scroll">
+      <div className={`tbl-scroll fixed-cols${showAll ? ' show-all' : ''}`}>
         <table>
           <thead>
             <tr>

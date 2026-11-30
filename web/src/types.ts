@@ -90,6 +90,12 @@ export interface DisplayConfig {
   separateDsqLg: boolean;
   separateDsqSm: boolean;
   columns: ColumnConfig[];
+  // Тай-брейк заліку «Сума» — «Пріоритетний день» OrientPyx, як у протоколі по сумі днів:
+  // priorityDay — номер дня (за рівної суми вище той, у кого більше результатів, далі —
+  // більше очок цього дня); noPriorityDay — рівна сума ділить місце. Немає обох (старіший
+  // OrientPyx або не вибрано) — власне правило сайту: дні від останнього до першого.
+  priorityDay?: number | null;
+  noPriorityDay?: boolean;
 }
 
 // Типовий конфіг (коли display_config === null). Мусить 1:1 збігатися з

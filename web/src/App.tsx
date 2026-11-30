@@ -173,6 +173,11 @@ export function App() {
   // Очки показуємо за прапорцем points; вкладка «Сума» — за standings (нижче).
   const showPts = !!state.event?.points
   const displayCfg = state.event?.display_config ?? null
+  // Тай-брейк «Суми» — пріоритетний день, вибраний в OrientPyx (немає — правило сайту).
+  const sumTieBreak = {
+    priorityDay: displayCfg?.priorityDay ?? null,
+    noPriorityDay: !!displayCfg?.noPriorityDay,
+  }
 
   // --- Контент ---
   let content: React.ReactNode
@@ -248,6 +253,8 @@ export function App() {
         query={query}
         isFav={isFav}
         onToggleFav={toggleFav}
+        tieBreak={sumTieBreak}
+        showAll={showAllCols}
       />
     )
   } else if (favView) {
@@ -261,6 +268,7 @@ export function App() {
         isFav={isFav}
         onToggleFav={toggleFav}
         onSelectGroup={selectGroup}
+        showAll={showAllCols}
       />
     )
   } else if (sumMode) {
@@ -273,6 +281,8 @@ export function App() {
         query={query}
         isFav={isFav}
         onToggleFav={toggleFav}
+        tieBreak={sumTieBreak}
+        showAll={showAllCols}
       />
     )
   } else if (relayView) {

@@ -13,6 +13,8 @@ interface Props {
   onToggleFav: (bib: number) => void
   // Перехід на групу учасника (клік по назві групи в списку обраних).
   onSelectGroup: (grp: string) => void
+  // «Всі колонки» (малий екран): показати й схований там №.
+  showAll?: boolean
 }
 
 // Час/місце за статусом — спрощена версія з ResultsTable (без колонок старту).
@@ -51,6 +53,7 @@ export function FavoritesList({
   isFav,
   onToggleFav,
   onSelectGroup,
+  showAll = false,
 }: Props) {
   const q = query.trim().toLowerCase()
   let list = q ? results.filter((r) => matchesQuery(r, q)) : results
@@ -86,7 +89,7 @@ export function FavoritesList({
         <b className="fav-title">★ Обрані</b>{' '}
         <span>учасників: {list.length}</span>
       </div>
-      <div className="tbl-scroll">
+      <div className={`tbl-scroll fixed-cols${showAll ? ' show-all' : ''}`}>
         <table>
           <thead>
             <tr>
