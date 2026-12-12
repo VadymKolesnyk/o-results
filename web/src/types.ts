@@ -57,8 +57,8 @@ export type SyncRow = Pick<
   | 'score'
 >;
 
-// ord не тягнемо: вкладки груп сортуються за алфавітом (groupNames), не за ord.
-export const GRP_COLS = 'name,controls,distance_km';
+// ord — порядок вкладок груп (groupNames): як у програмі, що публікує.
+export const GRP_COLS = 'name,controls,distance_km,ord';
 
 export interface EventRow {
   id: string;
@@ -139,6 +139,7 @@ export interface GroupRow {
   name: string;
   controls: number | null;
   distance_km: number | null;
+  ord: number | null;
 }
 
 export interface ResultRow {

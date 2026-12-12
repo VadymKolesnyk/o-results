@@ -51,10 +51,18 @@ export function cmp(a: ResultRow, b: ResultRow): number {
   return (a.start_time || '').localeCompare(b.start_time || '')
 }
 
-// Вкладки = групи дня з таблиці groups (за алфавітом, українська локаль).
+// Вкладки = групи дня з таблиці groups у порядку ord (як у програмі, що публікує);
+// за однакового ord — за алфавітом (українська локаль). У «Сумі» група з кількох
+// днів стоїть за найменшим своїм ord.
 export function groupNames(groups: GroupRow[]): string[] {
-  return [...new Set(groups.map((g) => g.name))].sort((a, b) =>
-    a.localeCompare(b, 'uk'),
+  const ord = new Map<string, number>()
+  for (const g of groups) {
+    const o = g.ord ?? Number.MAX_SAFE_INTEGER
+    const prev = ord.get(g.name)
+    if (prev === undefined || o < prev) ord.set(g.name, o)
+  }
+  return [...ord.keys()].sort(
+    (a, b) => ord.get(a)! - ord.get(b)! || a.localeCompare(b, 'uk'),
   )
 }
 
