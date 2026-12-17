@@ -1,4 +1,5 @@
-// Hash-роутинг: URL виглядає як …/#/{event}/{d1|d2|sum}[/{grp}].
+// Hash-роутинг: URL виглядає як …/#/{event}/{d1|d2|sum}[/{grp}] або
+// …/#/{event}/team[/{standing}] (загальнокомандний залік).
 // Hash (а не звичайний шлях) обрано свідомо — GitHub Pages віддає статику,
 // тож прямий перехід на справжній шлях /event/d1 дав би 404. Із hash увесь
 // маршрут лишається на клієнті, F5 і прямі лінки працюють без 404.html.
@@ -14,6 +15,10 @@ export interface Route {
   // День змагання (1, 2, …). У режимі «Сума» day лишається останнім обраним.
   day: number
   sumMode: boolean
+  // «Командний залік» (сегмент team). Необов'язкове: без нього — звичайний вид.
+  teamMode?: boolean
+  // Id заліку в режимі «Командний залік» (третій сегмент); порожньо — перший.
+  standing?: string
   // Активна група (необов'язкова). Зберігаємо в URL, щоб після F5 лишатись
   // на тій самій групі. Порожня → App обере першу доступну.
   grp: string
@@ -34,6 +39,8 @@ export function parseRoute(): Route {
     // Сегмент «fav» → маркер псевдогрупи «Обрані».
     const grp = rawGrp.toLowerCase() === FAV_SEG ? FAV_GRP : rawGrp
     if (seg === 'sum') return { event, day: 1, sumMode: true, grp }
+    if (seg === 'team')
+      return { event, day: 1, sumMode: false, teamMode: true, standing: rawGrp, grp: '' }
     const n = Number(seg.replace(/^d/, ''))
     return {
       event,
@@ -56,6 +63,10 @@ export function parseRoute(): Route {
 // Групу додаємо лише коли вона задана.
 export function buildHash(r: Route): string {
   if (!r.event) return ''
+  if (r.teamMode) {
+    const st = r.standing ? `/${encodeURIComponent(r.standing)}` : ''
+    return `#/${encodeURIComponent(r.event)}/team${st}`
+  }
   const seg = r.sumMode ? 'sum' : `d${r.day}`
   const grpVal = r.grp === FAV_GRP ? FAV_SEG : r.grp
   const grpSeg = grpVal ? `/${encodeURIComponent(grpVal)}` : ''

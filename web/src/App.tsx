@@ -13,6 +13,7 @@ import { GroupTabs } from './components/GroupTabs'
 import { ResultsTable } from './components/ResultsTable'
 import { RelayTable } from './components/RelayTable'
 import { SummaryTable } from './components/SummaryTable'
+import { StandingTabs, TeamStandingsTable } from './components/TeamStandingsTable'
 import { FavoritesList } from './components/FavoritesList'
 import { UpdatedFooter } from './components/UpdatedFooter'
 
@@ -24,6 +25,9 @@ const eventId = route.event
 export function App() {
   // «Сума» (залік за всі дні) — сегмент sum у hash. Інакше day — номер дня.
   const [sumMode, setSumMode] = useState(route.sumMode)
+  // «Командний залік» (сегмент team) і обраний у ньому залік (id з URL; порожньо — перший).
+  const [teamMode, setTeamMode] = useState(!!route.teamMode)
+  const [standingId, setStandingId] = useState(route.standing ?? '')
   const [day, setDay] = useState(route.day)
   // Початкова група — з URL (route.grp), щоб після F5 лишатись на ній.
   // Якщо такої групи не виявиться серед доступних — onGroupsResolved відкине її.
@@ -48,6 +52,10 @@ export function App() {
   dayRef.current = day
   const sumModeRef = useRef(sumMode)
   sumModeRef.current = sumMode
+  const teamModeRef = useRef(teamMode)
+  teamModeRef.current = teamMode
+  const standingRef = useRef(standingId)
+  standingRef.current = standingId
 
   // Викликається з load() ПІСЛЯ отримання груп: повертає активну групу для
   // запиту результатів і за потреби узгоджує state (як renderTabs у оригіналі).
@@ -65,6 +73,8 @@ export function App() {
         event: eventId,
         day: dayRef.current,
         sumMode: sumModeRef.current,
+        teamMode: teamModeRef.current,
+        standing: standingRef.current,
         grp,
       })
     }
@@ -73,15 +83,19 @@ export function App() {
 
   // Залік доступний лише коли увімкнено standings — інакше скидаємо режим.
   const onStandingsOff = useCallback(() => setSumMode(false), [])
+  // «Командний залік» — лише коли OrientPyx оголосив заліки в display_config.
+  const onTeamStandingsOff = useCallback(() => setTeamMode(false), [])
 
   const { state, switchGroup, reconnect } = useLiveResults({
     eventId,
     day,
     sumMode,
+    teamMode,
     activeGrp,
     favBibs,
     onGroupsResolved,
     onStandingsOff,
+    onTeamStandingsOff,
   })
 
   const names = useMemo(() => groupNames(state.groups), [state.groups])
@@ -89,19 +103,36 @@ export function App() {
   // --- Дії перемикача днів (оновлюють URL для копіювання посилань) ---
   const selectDay = useCallback(
     (d: number) => {
-      if (!sumMode && d === day) return
+      if (!sumMode && !teamMode && d === day) return
       setSumMode(false)
+      setTeamMode(false)
       setDay(d)
       replaceHash({ event: eventId, day: d, sumMode: false, grp: activeGrp })
     },
-    [sumMode, day, activeGrp],
+    [sumMode, teamMode, day, activeGrp],
   )
 
   const selectSum = useCallback(() => {
     if (sumMode) return
+    setTeamMode(false)
     setSumMode(true)
     replaceHash({ event: eventId, day, sumMode: true, grp: activeGrp })
   }, [sumMode, day, activeGrp])
+
+  const selectTeam = useCallback(() => {
+    if (teamMode) return
+    setSumMode(false)
+    setTeamMode(true)
+    replaceHash({ event: eventId, day, sumMode: false, teamMode: true, standing: standingId, grp: '' })
+  }, [teamMode, day, standingId])
+
+  const selectStanding = useCallback(
+    (id: string) => {
+      setStandingId(id)
+      replaceHash({ event: eventId, day, sumMode: false, teamMode: true, standing: id, grp: '' })
+    },
+    [day],
+  )
 
   const selectGroup = useCallback(
     (grp: string) => {
@@ -130,6 +161,14 @@ export function App() {
         setSumMode(r.sumMode)
         sumModeRef.current = r.sumMode
       }
+      if (!!r.teamMode !== teamModeRef.current) {
+        setTeamMode(!!r.teamMode)
+        teamModeRef.current = !!r.teamMode
+      }
+      if (r.teamMode && (r.standing ?? '') !== standingRef.current) {
+        setStandingId(r.standing ?? '')
+        standingRef.current = r.standing ?? ''
+      }
       if (r.day !== dayRef.current) {
         setDay(r.day)
         dayRef.current = r.day
@@ -154,12 +193,16 @@ export function App() {
 
   const favView = activeGrp === FAV_GRP
   // Група-естафета: OrientPyx публікує її командами (relay_teams), не в results.
-  const relayView = !sumMode && !favView && state.teams.length > 0
+  const relayView = !sumMode && !teamMode && !favView && state.teams.length > 0
+  // Заліки з display_config; обраний — за id з URL, інакше перший.
+  const standingInfos = state.event?.display_config?.teamStandings ?? []
+  const activeStanding = standingInfos.find((s) => s.id === standingId) ?? standingInfos[0] ?? null
 
   // --- Метарядок під заголовком ---
   const meta = useMemo(() => {
     const sub = state.event?.subtitle ? state.event.subtitle + ' · ' : ''
     if (!eventId) return ''
+    if (teamMode) return `${sub}Командний залік`
     if (favView)
       return sumMode
         ? `${sub}Обрані · Залік за всі дні`
@@ -168,7 +211,7 @@ export function App() {
     return sumMode
       ? `${sub}Залік за всі дні`
       : `${sub}День ${day} · учасників: ${state.results.length}`
-  }, [state.event, state.results.length, state.teams.length, sumMode, day, favView, relayView])
+  }, [state.event, state.results.length, state.teams.length, sumMode, teamMode, day, favView, relayView])
 
   // Очки показуємо за прапорцем points; вкладка «Сума» — за standings (нижче).
   const showPts = !!state.event?.points
@@ -230,6 +273,20 @@ export function App() {
         <span className="spin" aria-hidden="true" />
         <div className="empty-title">Завантаження…</div>
         <div className="empty-sub">Це займе кілька секунд</div>
+      </div>
+    )
+  } else if (teamMode) {
+    // «Командний залік»: команди обраного заліку (перемикач — над таблицею).
+    content = activeStanding ? (
+      <TeamStandingsTable
+        info={activeStanding}
+        rows={state.standings}
+        eventDays={state.eventDays}
+        query={query}
+      />
+    ) : (
+      <div className="empty">
+        <div className="empty-title">Командний залік ще не опубліковано</div>
       </div>
     )
   } else if (names.length === 0) {
@@ -329,8 +386,10 @@ export function App() {
             event={state.event}
             day={day}
             sumMode={sumMode}
+            teamMode={teamMode}
             onSelectDay={selectDay}
             onSelectSum={selectSum}
+            onSelectTeam={selectTeam}
           />
           <SearchBox value={query} onChange={setQuery} />
           <ShowAllToggle
@@ -339,14 +398,30 @@ export function App() {
           />
         </div>
 
-        <GroupTabs names={names} activeGrp={activeGrp} onSelect={selectGroup} />
+        {teamMode ? (
+          <StandingTabs
+            standings={standingInfos}
+            activeId={activeStanding?.id ?? ''}
+            onSelect={selectStanding}
+          />
+        ) : (
+          <GroupTabs names={names} activeGrp={activeGrp} onSelect={selectGroup} />
+        )}
 
         <div id="content">{content}</div>
 
         {/* У «Сумі» група може не бігти поточного дня — тоді results порожні,
             а час оновлення беремо з усіх днів (allResults). */}
         <UpdatedFooter
-          results={sumMode ? state.allResults : relayView ? state.teams : state.results}
+          results={
+            teamMode
+              ? state.standings
+              : sumMode
+                ? state.allResults
+                : relayView
+                  ? state.teams
+                  : state.results
+          }
           offline={state.offline}
         />
       </div>

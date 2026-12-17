@@ -4,7 +4,7 @@ import { sb } from '../lib/supabase'
 import { groupNames } from '../lib/results'
 import { optionalResultColumns } from '../lib/columns'
 import { FAV_GRP } from '../lib/favorites'
-import { RES_COLS, RES_COLS_FAV, SYNC_COLS, GRP_COLS, RELAY_COLS } from '../types'
+import { RES_COLS, RES_COLS_FAV, SYNC_COLS, GRP_COLS, RELAY_COLS, TEAM_STANDING_COLS } from '../types'
 import type {
   EventRow,
   EventDay,
@@ -12,6 +12,7 @@ import type {
   ResultRow,
   RelayTeamRow,
   SyncRow,
+  TeamStandingRow,
 } from '../types'
 
 // Авто-офлайн: якщо час останньої синхронізації не змінюється N опитувань
@@ -29,6 +30,8 @@ interface Args {
   eventId: string
   day: number
   sumMode: boolean
+  // «Командний залік»: замість результатів груп — рядки team_standings.
+  teamMode: boolean
   activeGrp: string
   // Номери обраних учасників (bib). Потрібні, коли activeGrp === FAV_GRP:
   // тягнемо рядки всіх груп, відфільтровані за цими bib.
@@ -37,6 +40,8 @@ interface Args {
   onGroupsResolved: (names: string[]) => string
   // вмикається, коли event.standings === false (App має скинути sumMode)
   onStandingsOff: () => void
+  // вмикається, коли display_config не має teamStandings (App має скинути teamMode)
+  onTeamStandingsOff: () => void
 }
 
 export interface LiveState {
@@ -48,6 +53,8 @@ export interface LiveState {
   // Команди активної групи-естафети (relay_teams) за поточний день; порожньо
   // для звичайних груп, «Суми» й «Обраних».
   teams: RelayTeamRow[]
+  // Рядки загальнокомандних заліків змагання (лише в режимі «Командний залік»).
+  standings: TeamStandingRow[]
   offline: boolean
   loading: boolean
   error: string | null
@@ -62,6 +69,8 @@ export function useLiveResults(args: Args) {
     favBibs,
     onGroupsResolved,
     onStandingsOff,
+    onTeamStandingsOff,
+    teamMode,
   } = args
 
   const [state, setState] = useState<LiveState>({
@@ -71,6 +80,7 @@ export function useLiveResults(args: Args) {
     results: [],
     allResults: [],
     teams: [],
+    standings: [],
     offline: false,
     loading: true,
     error: null,
@@ -114,10 +124,10 @@ export function useLiveResults(args: Args) {
   rowsRef.current = { results: state.results, allResults: state.allResults }
 
   // Останні значення керуючих параметрів — щоб таймер/realtime читали свіже.
-  const argsRef = useRef({ eventId, day, sumMode, activeGrp, favBibs })
-  argsRef.current = { eventId, day, sumMode, activeGrp, favBibs }
-  const cbRef = useRef({ onGroupsResolved, onStandingsOff })
-  cbRef.current = { onGroupsResolved, onStandingsOff }
+  const argsRef = useRef({ eventId, day, sumMode, teamMode, activeGrp, favBibs })
+  argsRef.current = { eventId, day, sumMode, teamMode, activeGrp, favBibs }
+  const cbRef = useRef({ onGroupsResolved, onStandingsOff, onTeamStandingsOff })
+  cbRef.current = { onGroupsResolved, onStandingsOff, onTeamStandingsOff }
 
   const setOffline = useCallback((v: boolean) => {
     offlineRef.current = v
@@ -173,8 +183,9 @@ export function useLiveResults(args: Args) {
   // Стежимо за «свіжістю»: остання зміна давніша за пів години → офлайн.
   // Інакше — лічильник застою (updated_at не рухається N опитувань поспіль).
   const checkStale = useCallback(
-    (allResults: ResultRow[], results: ResultRow[], teams: RelayTeamRow[] = []) => {
-      // Група-естафета не має рядків results — свіжість беремо з її команд.
+    (allResults: ResultRow[], results: ResultRow[], teams: { updated_at: string }[] = []) => {
+      // Група-естафета не має рядків results — свіжість беремо з її команд
+      // (у «Командному заліку» — з рядків team_standings).
       const src: { updated_at: string }[] = allResults.length
         ? allResults
         : [...results, ...teams]
@@ -260,11 +271,24 @@ export function useLiveResults(args: Args) {
     return r.error ? [] : ((r.data as unknown as RelayTeamRow[]) || [])
   }, [])
 
+  // Рядки загальнокомандних заліків змагання (їх мало — усі одним запитом).
+  // Таблиці team_standings може не бути (старий проєкт) — помилку тихо
+  // трактуємо як «заліку немає»; null — помилка, щоб фоновий sync не стирав показане.
+  const fetchStandings = useCallback(async (): Promise<TeamStandingRow[] | null> => {
+    const { eventId } = argsRef.current
+    const r = await sb
+      .from('team_standings')
+      .select(TEAM_STANDING_COLS)
+      .eq('event', eventId)
+      .order('ord')
+    return r.error ? null : ((r.data as unknown as TeamStandingRow[]) || [])
+  }, [])
+
   // showLoading=true піднімає спінер на час запиту — для «навігаційних»
   // перезапитів (перше завантаження, зміна дня/режиму). Фоновий polling/realtime
   // викликає load() без прапорця, щоб не блимати поверх уже показаних даних.
   const load = useCallback(async (showLoading = false) => {
-    const { eventId, day, sumMode } = argsRef.current
+    const { eventId, day, sumMode, teamMode } = argsRef.current
     if (!eventId) {
       setState((s) => ({ ...s, loading: false, error: 'no-event' }))
       return
@@ -298,6 +322,27 @@ export function useLiveResults(args: Args) {
     if (!event?.standings) {
       effSum = false
       cbRef.current.onStandingsOff()
+    }
+
+    // «Командний залік» — лише коли OrientPyx оголосив заліки в display_config.
+    const effTeam = teamMode && !!event?.display_config?.teamStandings?.length
+    if (teamMode && !effTeam) cbRef.current.onTeamStandingsOff()
+    if (effTeam) {
+      const standings = (await fetchStandings()) ?? []
+      checkStale([], [], standings)
+      setState({
+        event,
+        eventDays,
+        groups,
+        results: [],
+        allResults: [],
+        teams: [],
+        standings,
+        offline: offlineRef.current,
+        loading: false,
+        error: null,
+      })
+      return
     }
 
     // Визначаємо активну групу ДО завантаження її результатів.
@@ -334,11 +379,12 @@ export function useLiveResults(args: Args) {
       results,
       allResults,
       teams,
+      standings: [],
       offline: offlineRef.current,
       loading: false,
       error: null,
     })
-  }, [checkStale, fetchGroup, fetchFavorites, fetchTeams, queryResults])
+  }, [checkStale, fetchGroup, fetchFavorites, fetchTeams, fetchStandings, queryResults])
 
   // Фонове оновлення (polling/realtime): тягнемо ЛИШЕ змінні поля (SYNC_COLS)
   // активної групи й накладаємо їх на вже завантажені рядки — сталі поля
@@ -346,8 +392,17 @@ export function useLiveResults(args: Args) {
   // Нові учасники (bib, якого ще нема локально) приходять без сталих полів —
   // для них робимо разовий повний дозапит (RES_COLS) лише по їхніх bib.
   const syncResults = useCallback(async () => {
-    const { eventId, day, sumMode, activeGrp: grp, favBibs } = argsRef.current
-    if (!eventId || !grp) return
+    const { eventId, day, sumMode, teamMode, activeGrp: grp, favBibs } = argsRef.current
+    if (!eventId) return
+    if (teamMode) {
+      // «Командний залік»: рядків мало — перечитуємо цілими (свіжість — за updated_at).
+      const standings = await fetchStandings()
+      if (!standings) return // тихо: фоновий sync не показує помилок
+      checkStale([], [], standings)
+      setState((s) => ({ ...s, standings, offline: offlineRef.current }))
+      return
+    }
+    if (!grp) return
 
     const fav = grp === FAV_GRP
     if (fav && !favBibs.length) {
@@ -429,7 +484,7 @@ export function useLiveResults(args: Args) {
       teams,
       offline: offlineRef.current,
     }))
-  }, [checkStale, fetchTeams, queryResults])
+  }, [checkStale, fetchTeams, fetchStandings, queryResults])
 
   // Перемикання групи: дотягуємо результати лише цієї групи, потім рендеримо.
   const switchGroup = useCallback(
@@ -497,11 +552,11 @@ export function useLiveResults(args: Args) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Зміна дня або режиму «Сума» → дотягуємо відповідні дані (зі спінером).
+  // Зміна дня або режиму «Сума» / «Командний залік» → дотягуємо відповідні дані (зі спінером).
   useEffect(() => {
     void load(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [day, sumMode])
+  }, [day, sumMode, teamMode])
 
   // На вкладці «Обрані»: зміна складу обраних (додали/зняли зірочку) → тихо
   // переотримуємо список (без спінера — швидке точкове оновлення). Решти вкладок

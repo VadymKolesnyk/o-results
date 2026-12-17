@@ -8,6 +8,7 @@
 --     які треба зберегти — закоментуй блок DROP нижче.
 -- =====================================================================
 
+drop table if exists public.team_standings cascade;
 drop table if exists public.relay_teams cascade;
 drop table if exists public.results    cascade;
 drop table if exists public.groups     cascade;
@@ -129,6 +130,29 @@ create table public.relay_teams (
 create index relay_teams_grp_idx on public.relay_teams (event, day, grp);
 
 -- ---------------------------------------------------------------------
+--  Загальнокомандний залік (OrientPyx). Рядок = команда заліку (область,
+--  клуб чи ДЮСШ, з номером команди) за всі зараховані дні. Які заліки є
+--  і які в них дні — events.display_config.teamStandings. Контракт полів —
+--  OrientPyx docs/online-snapshot.md. Таблиця опційна: без неї publisher
+--  і сторінка просто працюють без заліку.
+-- ---------------------------------------------------------------------
+create table public.team_standings (
+  event        text not null,
+  standing_id  text not null,           -- id заліку в OrientPyx
+  team_key     text not null,           -- сталий ключ команди (id області/клубу/ДЮСШ + номер)
+  standing     text,                    -- назва заліку: «КЧУ дорослі»
+  team         text,                    -- команда: «м.Київ 2»
+  rk           int,                     -- місце (null — без зарахованих очок або поза конкурсом)
+  oc           boolean not null default false, -- поза конкурсом (команда більша за дозволену): без місця
+  total        numeric,                 -- сума очок
+  days         jsonb,                   -- суми за зарахованими днями: [120.5, 98, 0]
+                                        --   (номери днів — display_config.teamStandings[].days)
+  ord          int  not null default 0, -- порядок у заліку
+  updated_at   text,
+  primary key (event, standing_id, team_key)
+);
+
+-- ---------------------------------------------------------------------
 --  RLS: глядачі читають через anon-ключ (тільки SELECT).
 --  Запис іде з publisher через service_role-ключ (обходить RLS).
 -- ---------------------------------------------------------------------
@@ -137,12 +161,14 @@ alter table public.event_days enable row level security;
 alter table public.groups     enable row level security;
 alter table public.results    enable row level security;
 alter table public.relay_teams enable row level security;
+alter table public.team_standings enable row level security;
 
 create policy "read events"     on public.events     for select to anon using (true);
 create policy "read event_days" on public.event_days for select to anon using (true);
 create policy "read groups"     on public.groups     for select to anon using (true);
 create policy "read results"    on public.results    for select to anon using (true);
 create policy "read relay_teams" on public.relay_teams for select to anon using (true);
+create policy "read team_standings" on public.team_standings for select to anon using (true);
 
 -- ---------------------------------------------------------------------
 --  Якщо БД уже існує і таблиці перестворювати НЕ хочеш — додай лише нові
@@ -158,6 +184,10 @@ create policy "read relay_teams" on public.relay_teams for select to anon using 
 --  «create table public.relay_teams …» + індекс вище, а потім:
 --    alter table public.relay_teams enable row level security;
 --    create policy "read relay_teams" on public.relay_teams for select to anon using (true);
+--
+--  Загальнокомандний залік (OrientPyx) на вже наявній БД — виконай цілим
+--  файлом migrations/2026-12-17-team-standings.sql (нічого не видаляє,
+--  повторний запуск безпечний; додає і колонку oc до першої версії таблиці).
 -- ---------------------------------------------------------------------
 
 -- (Опційно) Realtime — миттєве оновлення сторінки:

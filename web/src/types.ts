@@ -96,6 +96,15 @@ export interface DisplayConfig {
   // OrientPyx або не вибрано) — власне правило сайту: дні від останнього до першого.
   priorityDay?: number | null;
   noPriorityDay?: boolean;
+  // Загальнокомандні заліки OrientPyx (рядки — таблиця team_standings): id, назва
+  // і номери зарахованих днів (колонки days). Немає — вкладки «Командний залік» немає.
+  teamStandings?: TeamStandingInfo[];
+}
+
+export interface TeamStandingInfo {
+  id: string;
+  name: string;
+  days: number[];
 }
 
 // Типовий конфіг (коли display_config === null). Мусить 1:1 збігатися з
@@ -223,6 +232,24 @@ export interface RelayTeamRow {
   legs: RelayLeg[] | null
   updated_at: string
 }
+
+// --- Загальнокомандний залік (таблиця team_standings) ----------------------
+// Рядок = команда заліку за всі зараховані дні (OrientPyx рахує сам). Таблиці
+// може не бути (старий проєкт) — тоді фронт вважає залік порожнім.
+export interface TeamStandingRow {
+  standing_id: string
+  team_key: string
+  team: string | null
+  rk: number | null // місце; null — без зарахованих очок або поза конкурсом
+  oc: boolean | null // поза конкурсом (команда більша за дозволену): «п/к» замість місця
+  total: number | null
+  days: number[] | null // суми за днями заліку (TeamStandingInfo.days)
+  ord: number
+  updated_at: string
+}
+
+// Рядків мало (десятки команд) — тягнемо всі заліки змагання одним запитом.
+export const TEAM_STANDING_COLS = 'standing_id,team_key,team,rk,oc,total,days,ord,updated_at'
 
 // Команди однієї групи дня — тягнемо все потрібне одним запитом (рядків мало).
 export const RELAY_COLS =

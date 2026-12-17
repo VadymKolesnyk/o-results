@@ -24,9 +24,14 @@
 
 1. https://supabase.com → **New project** (запиши пароль БД).
 2. **SQL Editor → New query** → встав вміст `schema.sql` → **Run**.
-   Створяться таблиці `events`, `event_days`, `groups`, `results`, `relay_teams` з RLS.
+   Створяться таблиці `events`, `event_days`, `groups`, `results`, `relay_teams`,
+   `team_standings` з RLS.
    `relay_teams` — команди естафет з OrientPyx (рядок на команду, етапи в jsonb);
-   на вже наявній БД досить додати лише її — інструкція внизу `schema.sql`.
+   `team_standings` — загальнокомандний залік з OrientPyx (рядок на команду заліку,
+   вкладка «Командний залік», `#/<id>/team`; `oc` — команда поза конкурсом,
+   «п/к» замість місця); на вже наявній БД досить додати лише їх — інструкція
+   внизу `schema.sql`; для `team_standings` — окремий файл
+   `migrations/2026-12-17-team-standings.sql` (запусти цілим, нічого не видаляє).
    ⚠️ Скрипт перестворює таблиці (drop+create) — не запускай повторно поверх
    даних, які треба зберегти.
 3. **Project Settings → API**, скопіюй:
